@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voxel Velocity - Racing League</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rajdhani:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        /* Custom Fonts */
+        .font-arcade { font-family: 'Press Start 2P', cursive; }
+        .font-tech { font-family: 'Rajdhani', sans-serif; }
+        
+        html { scroll-behavior: smooth; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #06b6d4; border-radius: 4px; }
+
+        /* Animations */
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+            100% { transform: translateY(0px); }
+        }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+        
+        @keyframes pulse-neon {
+            0% { box-shadow: 0 0 10px #06b6d4; }
+            50% { box-shadow: 0 0 25px #06b6d4, 0 0 5px #fff; }
+            100% { box-shadow: 0 0 10px #06b6d4; }
+        }
+        .neon-glow { animation: pulse-neon 2s infinite; }
+
+        /* 3D Canvas Container - FIXED POSITION */
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        /* Glassmorphism UI */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .stat-bar-fill {
+            transition: width 1s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white overflow-x-hidden antialiased font-tech selection:bg-cyan-500 selection:text-white">
+
+    <!-- Background 3D Scene -->
+    <div id="canvas-container"></div>
+
+    <!-- Navigation Overlay -->
+    <nav class="fixed top-0 w-full z-50 px-6 py-4 flex justify-between items-center glass-panel border-b-0">
+        <div class="text-2xl text-cyan-400 font-arcade tracking-tighter cursor-pointer hover:text-cyan-300 transition-colors">
+            VOXEL<span class="text-white">VELOCITY</span>
+        </div>
+        <div class="hidden md:flex space-x-8 text-lg font-bold tracking-wide">
+            <a href="#garage" class="hover:text-cyan-400 transition-colors">GARAGE</a>
+            <a href="#tracks" class="hover:text-cyan-400 transition-colors">TRACKS</a>
+            <a href="#community" class="hover:text-cyan-400 transition-colors">LEADERBOARD</a>
+        </div>
+        <button id="btn-play-nav" class="bg-gradient-to-r from-cyan-500 to-blue-600 px-6 py-2 rounded-sm font-bold font-arcade text-xs hover:scale-105 transform transition neon-glow">
+            PLAY NOW
+        </button>
+    </nav>
+
+    <!-- Game Start Overlay (Hidden by default) -->
+    <div id="game-overlay" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 hidden opacity-0 transition-opacity duration-500">
+        <div class="text-center transform scale-0 transition-transform duration-500" id="game-msg-box">
+            <h2 class="text-4xl font-arcade text-yellow-400 mb-4">ENGINE STARTED!</h2>
+            <p class="text-xl text-white mb-8">Loading racetrack assets...</p>
+            <button id="btn-close-overlay" class="border-2 border-cyan-500 text-cyan-500 px-8 py-3 font-arcade hover:bg-cyan-500 hover:text-black transition">
+                CANCEL
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Content Wrapper -->
+    <!-- Note: Removed h-screen to allow scrolling, changed to min-h-screen sections -->
+    <main class="relative z-10 w-full pointer-events-none">
+        
+        <!-- SECTION 1: GARAGE (HERO) -->
+        <section id="garage" class="min-h-screen flex flex-col justify-center pt-20">
+            <div class="container mx-auto px-4 flex flex-col md:flex-row items-center justify-center md:justify-between">
+                
+                <!-- Left: Info Panel -->
+                <div class="md:w-1/3 pointer-events-auto animate-float text-center md:text-left mt-10 md:mt-0 order-2 md:order-1 relative z-30">
+                    <h2 class="text-cyan-400 font-bold text-xl tracking-widest mb-2">CHOOSE YOUR RACER</h2>
+                    <h1 id="char-name" class="text-5xl md:text-7xl font-black italic mb-4 font-arcade text-white drop-shadow-[0_4px_0_rgba(0,0,0,1)]">
+                        TURBO FOX
+                    </h1>
+                    <p id="char-desc" class="text-slate-300 text-lg mb-8 leading-relaxed shadow-black drop-shadow-md bg-slate-900/30 p-2 rounded backdrop-blur-sm">
+                        Agile, cunning, and incredibly fast on straightaways. The Turbo Fox dominates the asphalt tracks with unmatched top speed.
+                    </p>
+
+                    <!-- Stats -->
+                    <div class="space-y-4 mb-8 bg-slate-800/80 p-6 rounded-lg border border-slate-700 backdrop-blur-md shadow-xl">
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1 text-cyan-300"><span>SPEED</span> <span id="val-speed">90%</span></div>
+                            <div class="h-2 bg-slate-700 rounded-full overflow-hidden">
+                                <div id="bar-speed" class="h-full bg-cyan-400 stat-bar-fill" style="width: 0%"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1 text-pink-400"><span>ACCEL</span> <span id="val-accel">75%</span></div>
+                            <div class="h-2 bg-slate-700 rounded-full overflow-hidden">
+                                <div id="bar-accel" class="h-full bg-pink-500 stat-bar-fill" style="width: 0%"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-sm font-bold mb-1 text-yellow-400"><span>HANDLING</span> <span id="val-handling">60%</span></div>
+                            <div class="h-2 bg-slate-700 rounded-full overflow-hidden">
+                                <div id="bar-handling" class="h-full bg-yellow-500 stat-bar-fill" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Controls -->
+                    <div class="flex justify-center md:justify-start gap-4">
+                        <button id="btn-prev" class="p-4 border border-slate-600 bg-slate-900/50 rounded hover:bg-cyan-500/20 hover:border-cyan-400 transition group">
+                            <svg class="w-6 h-6 text-slate-300 group-hover:text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                        </button>
+                        <button id="btn-next" class="p-4 border border-slate-600 bg-slate-900/50 rounded hover:bg-cyan-500/20 hover:border-cyan-400 transition group">
+                            <svg class="w-6 h-6 text-slate-300 group-hover:text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right: Interaction Hint (Mobile) -->
+                <div class="absolute bottom-10 left-1/2 transform -translate-x-1/2 text-slate-500 text-sm font-bold animate-bounce md:hidden">
+                    DRAG TO ROTATE
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 2: TRACKS -->
+        <section id="tracks" class="min-h-screen flex items-center justify-center relative">
+            <div class="container mx-auto px-4 pointer-events-auto">
+                <h2 class="text-4xl font-arcade text-center mb-12 text-cyan-400 neon-glow">SELECT TRACK</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                    <!-- Track Card 1 -->
+                    <div class="glass-panel p-4 rounded-xl hover:scale-105 transition transform cursor-pointer group">
+                        <div class="h-48 bg-indigo-900/50 rounded-lg mb-4 flex items-center justify-center border border-indigo-500/30 group-hover:border-cyan-400 transition">
+                            <span class="text-4xl">🏙️</span>
+                        </div>
+                        <h3 class="text-xl font-bold font-arcade mb-2">NEON CITY</h3>
+                        <p class="text-slate-400 text-sm">High speed straights through a cyberpunk metropolis.</p>
+                    </div>
+                    <!-- Track Card 2 -->
+                    <div class="glass-panel p-4 rounded-xl hover:scale-105 transition transform cursor-pointer group">
+                        <div class="h-48 bg-emerald-900/50 rounded-lg mb-4 flex items-center justify-center border border-emerald-500/30 group-hover:border-cyan-400 transition">
+                            <span class="text-4xl">🌲</span>
+                        </div>
+                        <h3 class="text-xl font-bold font-arcade mb-2">PIXEL FOREST</h3>
+                        <p class="text-slate-400 text-sm">Tight turns and off-road shortcuts in the woods.</p>
+                    </div>
+                    <!-- Track Card 3 -->
+                    <div class="glass-panel p-4 rounded-xl hover:scale-105 transition transform cursor-pointer group">
+                        <div class="h-48 bg-orange-900/50 rounded-lg mb-4 flex items-center justify-center border border-orange-500/30 group-hover:border-cyan-400 transition">
+                            <span class="text-4xl">🏜️</span>
+                        </div>
+                        <h3 class="text-xl font-bold font-arcade mb-2">BLOCKY CANYON</h3>
+                        <p class="text-slate-400 text-sm">Dangerous jumps and dusty drifts.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SECTION 3: LEADERBOARD -->
+        <section id="community" class="min-h-screen flex items-center justify-center">
+             <div class="container mx-auto px-4 max-w-4xl pointer-events-auto">
+                <div class="glass-panel rounded-2xl p-8 border-t-4 border-cyan-500">
+                    <h2 class="text-3xl font-arcade text-center mb-8 text-white">GLOBAL RANKINGS</h2>
+                    <table class="w-full text-left">
+                        <thead class="text-cyan-400 font-arcade text-sm border-b border-slate-700">
+                            <tr>
+                                <th class="pb-4">RANK</th>
+                                <th class="pb-4">RACER</th>
+                                <th class="pb-4">TIME</th>
+                                <th class="pb-4 text-right">PTS</th>
+                            </tr>
+                        </thead>
+                        <tbody class="text-lg font-bold text-slate-300">
+                            <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition">
+                                <td class="py-4 text-yellow-400">#1</td>
+                                <td class="py-4">VOXEL_MASTER</td>
+                                <td class="py-4">01:42.05</td>
+                                <td class="py-4 text-right">9999</td>
+                            </tr>
+                            <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition">
+                                <td class="py-4 text-slate-400">#2</td>
+                                <td class="py-4">CUBE_CRUSHER</td>
+                                <td class="py-4">01:42.98</td>
+                                <td class="py-4 text-right">9850</td>
+                            </tr>
+                            <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition">
+                                <td class="py-4 text-orange-400">#3</td>
+                                <td class="py-4">PIXEL_PETER</td>
+                                <td class="py-4">01:43.12</td>
+                                <td class="py-4 text-right">9420</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div class="mt-8 text-center">
+                         <button class="text-cyan-400 border border-cyan-400 px-6 py-2 rounded hover:bg-cyan-400 hover:text-black transition font-arcade text-xs">
+                            VIEW FULL BOARD
+                         </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- 1. VOXEL DATA DEFINITIONS ---
+        const COLORS = {
+            FOX: { 
+                1: 0xff6b00, // Orange Body
+                2: 0xffffff, // White Accents
+                3: 0x000000, // Eyes/Dark
+                4: 0x1a1a1a, // Tires
+                5: 0x3b82f6, // Windshield
+                6: 0xfacc15  // Headlights
+            }, 
+            BEAR: { 
+                1: 0x5D4037, // Brown Body
+                2: 0x8D6E63, // Light Brown
+                3: 0x000000, // Eyes
+                4: 0x1a1a1a, // Tires
+                5: 0x94a3b8, // Roll Cage (Steel)
+                6: 0xff0000  // Brake Lights
+            }, 
+            RABBIT: { 
+                1: 0xE0E0E0, // White Body
+                2: 0xF48FB1, // Pink Accents
+                3: 0x000000, // Eyes
+                4: 0x1a1a1a, // Tires/Pads
+                5: 0x06b6d4, // Cyan Glow/Energy
+                6: 0xf97316  // Thruster Fire
+            } 
+        };
+
+        // Procedural Mesh Generator
+        function createVoxelMesh(type) {
+            const geometry = new THREE.BoxGeometry(1, 1, 1);
+            const group = new THREE.Group();
+
+            let data = [];
+            let colors = {};
+
+            if(type === 'FOX') {
+                colors = COLORS.FOX;
+                // F1 Style Voxel Kart
+                data = [
+                    // CHASSIS (Orange)
+                    [0,0,0,1], [0,0,1,1], [0,0,-1,1], [0,0,-2,1],
+                    [1,0,0,1], [-1,0,0,1], 
+                    [1,0,-1,1], [-1,0,-1,1],
+                    // NOSE
+                    [0,0,2,1], [0,0,3,2],
+                    // SPOILER (White/Orange)
+                    [0,2,-2,2], [1,2,-2,2], [-1,2,-2,2],
+                    [1,1,-2,1], [-1,1,-2,1],
+                    // COCKPIT/WINDSHIELD
+                    [0,1,1,5],
+                    // WHEELS (Black) - Wide stance
+                    [2,0,1.5,4], [-2,0,1.5,4], 
+                    [2,0,-1.5,4], [-2,0,-1.5,4],
+                    // HEAD (Fox)
+                    [0,1,0,1], [0,2,0,1],
+                    [1,2,0,1], [-1,2,0,1], // Ears base
+                    [1,3,0,2], [-1,3,0,2], // Ear tips
+                    [0,1.5,1,2], // Snout
+                    [0.5,2.2,0.5,3], [-0.5,2.2,0.5,3] // Eyes
+                ];
+            } else if (type === 'BEAR') {
+                colors = COLORS.BEAR;
+                // Monster Truck Style
+                data = [
+                    // CHASSIS (Steel/Brown)
+                    [0,0,0,1], [0,0,1,1], [0,0,-1,1],
+                    [1,0,0,1], [-1,0,0,1], [1,0,1,1], [-1,0,1,1], [1,0,-1,1], [-1,0,-1,1],
+                    // ROLL CAGE (Grey)
+                    [1.5,1,-1.5,5], [-1.5,1,-1.5,5], [1.5,1,1.5,5], [-1.5,1,1.5,5],
+                    [1.5,2,-1.5,5], [-1.5,2,-1.5,5],
+                    // BIG WHEELS (Double Wide)
+                    [2,-0.5,1.5,4], [2,0.5,1.5,4], [3,-0.5,1.5,4], [3,0.5,1.5,4], // FL
+                    [-2,-0.5,1.5,4], [-2,0.5,1.5,4], [-3,-0.5,1.5,4], [-3,0.5,1.5,4], // FR
+                    [2,-0.5,-1.5,4], [2,0.5,-1.5,4], [3,-0.5,-1.5,4], [3,0.5,-1.5,4], // BL
+                    [-2,-0.5,-1.5,4], [-2,0.5,-1.5,4], [-3,-0.5,-1.5,4], [-3,0.5,-1.5,4], // BR
+                    // HEAD (Bear) - Big & Boxy
+                    [0,1,0,1], [1,1,0,1], [-1,1,0,1],
+                    [0,2,0,1], [1,2,0,1], [-1,2,0,1],
+                    [1.5,2.5,0,2], [-1.5,2.5,0,2], // Ears
+                    [0,1.5,1,2], // Snout
+                    [0.8,2,1,3], [-0.8,2,1,3] // Eyes
+                ];
+            } else if (type === 'RABBIT') {
+                colors = COLORS.RABBIT;
+                // Sci-Fi Hover/Rocket Kart
+                data = [
+                    // BODY (White/Pink) - Narrow & Long
+                    [0,0,0,1], [0,0,1,1], [0,0,2,1], [0,0,-1,1], [0,0,-2,1],
+                    // SIDE PODS (Pink)
+                    [1,0,0,2], [-1,0,0,2], [1,0,-1,2], [-1,0,-1,2],
+                    // THRUSTERS (Orange/Red)
+                    [0.5,0.5,-2.5,6], [-0.5,0.5,-2.5,6],
+                    // GLOW STRIPS (Cyan)
+                    [1,0.5,1,5], [-1,0.5,1,5],
+                    // WHEELS (Small/Hover pads)
+                    [1.5,-0.5,1.5,4], [-1.5,-0.5,1.5,4],
+                    [1.5,-0.5,-1.5,4], [-1.5,-0.5,-1.5,4],
+                    // HEAD (Rabbit)
+                    [0,1,0,1], 
+                    [0.5,2.5,-0.5,1], [-0.5,2.5,-0.5,1], // Ears swept back for speed
+                    [0.5,3.5,-1,1], [-0.5,3.5,-1,1], // Ears long
+                    [0,1.2,0.8,2], // Pink nose
+                    [0.5,1.5,0.5,3], [-0.5,1.5,0.5,3] // Eyes
+                ];
+            }
+
+            data.forEach(voxel => {
+                const material = new THREE.MeshStandardMaterial({ color: colors[voxel[3]] });
+                const cube = new THREE.Mesh(geometry, material);
+                cube.position.set(voxel[0], voxel[1], voxel[2]);
+                cube.castShadow = true;
+                cube.receiveShadow = true;
+                group.add(cube);
+            });
+
+            return group;
+        }
+
+        // --- 2. THREE.JS SETUP ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0f172a, 0.03); 
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(5, 3, 8);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 1.5); 
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0x06b6d4, 2);
+        dirLight.position.set(5, 10, 7);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        const rimLight = new THREE.SpotLight(0xff0099, 3);
+        rimLight.position.set(-5, 2, -5);
+        scene.add(rimLight);
+
+        const gridHelper = new THREE.GridHelper(50, 50, 0x06b6d4, 0x1e293b);
+        scene.add(gridHelper);
+        
+        const particlesGeom = new THREE.BufferGeometry();
+        const particleCount = 200;
+        const posArray = new Float32Array(particleCount * 3);
+        for(let i=0; i<particleCount*3; i++) {
+            posArray[i] = (Math.random() - 0.5) * 40;
+        }
+        particlesGeom.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const particleMat = new THREE.PointsMaterial({ size: 0.1, color: 0xffffff });
+        const particles = new THREE.Points(particlesGeom, particleMat);
+        scene.add(particles);
+
+        // --- 3. GAME LOGIC ---
+
+        const CHARACTERS = [
+            { id: 'FOX', name: 'TURBO FOX', desc: 'Agile, cunning, and incredibly fast on straightaways. The Turbo Fox dominates the asphalt tracks with unmatched top speed.', stats: { speed: '95%', accel: '70%', handling: '60%' } },
+            { id: 'BEAR', name: 'BASH BEAR', desc: 'A heavy hitter that dominates collisions but takes time to get moving. Perfect for knocking opponents off the track.', stats: { speed: '60%', accel: '50%', handling: '90%' } },
+            { id: 'RABBIT', name: 'ROCKET RABBIT', desc: 'Explosive acceleration makes it perfect for twisty tracks. Just don\'t get hit, or you\'ll go flying!', stats: { speed: '75%', accel: '98%', handling: '80%' } }
+        ];
+
+        let currentIndex = 0;
+        let currentMesh = null;
+        const pedestal = new THREE.Group();
+        scene.add(pedestal);
+
+        function loadCharacter(index) {
+            if(currentMesh) pedestal.remove(currentMesh);
+            
+            const charData = CHARACTERS[index];
+            currentMesh = createVoxelMesh(charData.id);
+            
+            const box = new THREE.Box3().setFromObject(currentMesh);
+            const center = box.getCenter(new THREE.Vector3());
+            currentMesh.position.sub(center); 
+            currentMesh.position.y += 1.5; 
+
+            pedestal.add(currentMesh);
+            updateUI(charData);
+        }
+
+        function updateUI(data) {
+            document.getElementById('char-name').innerText = data.name;
+            document.getElementById('char-desc').innerText = data.desc;
+            
+            document.getElementById('val-speed').innerText = data.stats.speed;
+            document.getElementById('val-accel').innerText = data.stats.accel;
+            document.getElementById('val-handling').innerText = data.stats.handling;
+
+            setTimeout(() => {
+                document.getElementById('bar-speed').style.width = data.stats.speed;
+                document.getElementById('bar-accel').style.width = data.stats.accel;
+                document.getElementById('bar-handling').style.width = data.stats.handling;
+            }, 50);
+        }
+
+        document.getElementById('btn-next').addEventListener('click', () => {
+            currentIndex = (currentIndex + 1) % CHARACTERS.length;
+            loadCharacter(currentIndex);
+        });
+
+        document.getElementById('btn-prev').addEventListener('click', () => {
+            currentIndex = (currentIndex - 1 + CHARACTERS.length) % CHARACTERS.length;
+            loadCharacter(currentIndex);
+        });
+
+        // Play Button Interaction
+        const playBtn = document.getElementById('btn-play-nav');
+        const overlay = document.getElementById('game-overlay');
+        const msgBox = document.getElementById('game-msg-box');
+        const closeBtn = document.getElementById('btn-close-overlay');
+
+        playBtn.addEventListener('click', () => {
+            overlay.classList.remove('hidden');
+            // Small delay to allow display:block to apply before opacity transition
+            setTimeout(() => {
+                overlay.classList.remove('opacity-0');
+                msgBox.classList.remove('scale-0');
+            }, 10);
+        });
+
+        closeBtn.addEventListener('click', () => {
+            overlay.classList.add('opacity-0');
+            msgBox.classList.add('scale-0');
+            setTimeout(() => {
+                overlay.classList.add('hidden');
+            }, 500);
+        });
+
+        // Scroll Interaction (Move Camera)
+        window.addEventListener('scroll', () => {
+            const scrollY = window.scrollY;
+            const height = window.innerHeight;
+            
+            // Calculate simple parallax/camera moves
+            // 0 -> Garage (Default)
+            // 1 -> Tracks (Camera moves up and looks down)
+            // 2 -> Leaderboard (Camera spins)
+            
+            const section = scrollY / height;
+
+            if (section < 0.8) {
+                // GARAGE VIEW
+                camera.position.lerp(new THREE.Vector3(5, 3, 8), 0.1);
+                camera.lookAt(0, 0, 0);
+            } else if (section >= 0.8 && section < 1.8) {
+                // TRACKS VIEW (Top down-ish)
+                camera.position.lerp(new THREE.Vector3(0, 8, 10), 0.05);
+                camera.lookAt(0, 0, 0);
+            } else {
+                // LEADERBOARD VIEW (Side view)
+                camera.position.lerp(new THREE.Vector3(-8, 2, 0), 0.05);
+                camera.lookAt(0, 0, 0);
+            }
+        });
+
+        // Mouse Interaction
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let autoRotate = true;
+
+        document.addEventListener('mousedown', () => { isDragging = true; autoRotate = false; });
+        document.addEventListener('touchstart', () => { isDragging = true; autoRotate = false; });
+        document.addEventListener('mouseup', () => isDragging = false);
+        document.addEventListener('touchend', () => isDragging = false);
+
+        document.addEventListener('mousemove', (e) => {
+            if (isDragging && currentMesh) {
+                const deltaMove = { x: e.offsetX - previousMousePosition.x };
+                currentMesh.rotation.y += deltaMove.x * 0.01;
+            }
+            previousMousePosition = { x: e.offsetX, y: e.offsetY };
+        });
+        
+        document.addEventListener('touchmove', (e) => {
+            if (isDragging && currentMesh) {
+                const touch = e.touches[0];
+                const deltaMove = { x: touch.clientX - previousMousePosition.x };
+                currentMesh.rotation.y += deltaMove.x * 0.01;
+                previousMousePosition = { x: touch.clientX, y: touch.clientY };
+            }
+        }, {passive: true});
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (currentMesh && autoRotate) {
+                currentMesh.rotation.y += 0.01;
+                currentMesh.position.y = 1.5 + Math.sin(Date.now() * 0.002) * 0.1;
+            }
+
+            const positions = particles.geometry.attributes.position.array;
+            for(let i = 2; i < particleCount * 3; i += 3) {
+                positions[i] += 0.2; 
+                if(positions[i] > 10) positions[i] = -30; 
+            }
+            particles.geometry.attributes.position.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            
+            if (window.innerWidth < 768) {
+                camera.position.set(0, 4, 12);
+                if(currentMesh) currentMesh.position.y = 2;
+            } else {
+                camera.position.set(5, 3, 8);
+            }
+        });
+
+        loadCharacter(0);
+        animate();
+    </script>
+</body>
+</html>
